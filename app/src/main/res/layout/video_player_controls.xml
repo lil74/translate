@@ -11,7 +11,7 @@
    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" / " android:textColor="#CCFFFFFF" android:textSize="12sp"/>
    <TextView android:id="@id/exo_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#CCFFFFFF" android:textSize="12sp"/>
    <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"/>
-   <TextView android:id="@+id/video_player_subtitles" style="@style/VideoOverlayButton" android:text="字幕"/>
+   <TextView android:id="@+id/video_player_subtitles" style="@style/VideoOverlayButton" android:text="字幕" android:visibility="gone"/>
    <TextView android:id="@+id/video_speed" style="@style/VideoOverlayButton" android:text="1.0×" android:contentDescription="调整播放速度"/>
    <TextView android:id="@+id/video_fullscreen" style="@style/VideoOverlayButton" android:text="全屏"/>
   </LinearLayout>

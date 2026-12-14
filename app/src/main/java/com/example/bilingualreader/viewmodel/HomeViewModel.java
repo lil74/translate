@@ -24,12 +24,14 @@ public final class HomeViewModel extends ViewModel {
   }
 
   public final MutableLiveData<Summary> summary = new MutableLiveData<>();
+  public final MutableLiveData<UiState<Book>> sample = new MutableLiveData<>();
   private final AppContainer graph;
   private final VideoProjectStore videos;
   private final Handler main = new Handler(Looper.getMainLooper());
   private List<Book> books = Collections.emptyList();
   private long generation;
   private boolean cleared;
+  private boolean booksLoaded;
 
   public HomeViewModel(AppContainer graph, Context context) {
     this.graph = graph;
@@ -38,10 +40,28 @@ public final class HomeViewModel extends ViewModel {
 
   public void books(List<Book> books) {
     this.books = new ArrayList<>(books);
+    booksLoaded = true;
     refresh();
   }
 
+  public void openSample(Context context) {
+    if (sample.getValue() != null && sample.getValue().status == UiState.Status.LOADING) return;
+    sample.setValue(UiState.loading());
+    Context app = context.getApplicationContext();
+    graph.io.execute(() -> {
+      UiState<Book> result;
+      try {
+        result = UiState.success(com.example.bilingualreader.ui.home.ReadingSample.open(app, graph));
+      } catch (Exception error) {
+        result = UiState.error("短文暂时无法打开，请重试");
+      }
+      UiState<Book> value = result;
+      main.post(() -> { if (!cleared) sample.setValue(value); });
+    });
+  }
+
   public void refresh() {
+    if (!booksLoaded) return;
     final long token = ++generation;
     List<Book> snapshot = new ArrayList<>(books);
     graph.io.execute(

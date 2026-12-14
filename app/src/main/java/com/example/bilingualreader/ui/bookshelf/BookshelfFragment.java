@@ -127,8 +127,21 @@ public final class BookshelfFragment extends BaseFragment {
                     new String[] {
                       "application/epub+zip", "text/plain", "application/octet-stream"
                     }));
-    view.findViewById(R.id.open_cloud_books).setOnClickListener(v -> host().openCloudBooks());
-    view.findViewById(R.id.upload_cloud_book).setOnClickListener(v -> chooseUpload());
+    view.findViewById(R.id.bookshelf_more).setOnClickListener(v -> {
+      PopupMenu menu = new PopupMenu(requireContext(), v);
+      menu.getMenu().add(0, 1, 0, "云端书库");
+      menu.getMenu().add(0, 2, 1, "上传书籍到云端");
+      menu.setOnMenuItemClickListener(item -> {
+        if (item.getItemId() == 1) host().openCloudBooks();
+        else chooseUpload();
+        return true;
+      });
+      menu.show();
+    });
+    if (state == null && getArguments() != null && getArguments().getBoolean("importOnOpen")) {
+      getArguments().remove("importOnOpen");
+      picker.launch(new String[]{"application/epub+zip", "text/plain", "application/octet-stream"});
+    }
   }
 
   private void chooseUpload() {
@@ -162,6 +175,7 @@ public final class BookshelfFragment extends BaseFragment {
   private void upload(Book book) {
     if (cloudBusy) return;
     cloudBusy = true;
+    cloudStatus.setVisibility(View.VISIBLE);
     cloudStatus.setText("正在上传《"+book.getTitle()+"》…");
     new Thread(() -> {
       try {
@@ -201,7 +215,9 @@ public final class BookshelfFragment extends BaseFragment {
         });
       } catch (Exception error) {
         if(isAdded()) requireActivity().runOnUiThread(() -> {
-          cloudBusy = false; cloudStatus.setText("读取云端状态失败："+error.getMessage());
+          cloudBusy = false;
+          cloudStatus.setVisibility(View.VISIBLE);
+          cloudStatus.setText("读取云端状态失败，可在「更多」中重试");
         });
       }
     }, "bookshelf-cloud-list").start();

@@ -9,6 +9,30 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 public final class SubtitlePipelineTest {
+  @Test public void continuationIsTranslatedTogetherAndKeepsBothCueTimes() throws Exception {
+    SubtitleSegment first = new SubtitleSegment("a", 0, 6000, "for the past 20",
+        SubtitleSegment.TextSource.ASR, null, null, null, null);
+    SubtitleSegment second = new SubtitleSegment("b", 6100, 9000, "years while camping.",
+        SubtitleSegment.TextSource.ASR, null, null, null, null);
+    List<SubtitleSegment> translated = new ArrayList<>();
+    AtomicInteger calls = new AtomicInteger();
+    new SubtitleTranslator().translate(Arrays.asList(first, second), request -> {
+      calls.incrementAndGet();
+      assertEquals("for the past 20 years while camping.", request.getItems().get(0).getText());
+      return response(request, "过去二十年露营期间。");
+    }, "en", "zh-CN", translated::add);
+    assertEquals(1, calls.get());
+    assertEquals(2, translated.size());
+    for (int i = 0; i < translated.size(); i++) {
+      SubtitleSegment original = i == 0 ? first : second;
+      SubtitleSegment result = translated.get(i);
+      assertEquals(original.id, result.id);
+      assertEquals(original.sourceText, result.sourceText);
+      assertEquals(original.startMs, result.startMs);
+      assertEquals(original.endMs, result.endMs);
+      assertEquals("过去二十年露营期间。", result.translatedText);
+    }
+  }
   private final SubtitleCodec codec=new SubtitleCodec();
   private SubtitleSegment cue(String id,String text){return new SubtitleSegment(id,1000,2500,text,
       SubtitleSegment.TextSource.SUBTITLE,null,null,null,null);}

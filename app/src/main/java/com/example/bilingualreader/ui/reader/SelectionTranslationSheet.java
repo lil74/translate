@@ -29,7 +29,7 @@ public final class SelectionTranslationSheet extends AppCompatDialogFragment {
   private int windowX, windowY;
   private boolean moved;
   private boolean userPositioned;
-  private EnglishPronunciation pronunciation;
+  private TextPronunciation pronunciation;
   private boolean originKnown;
   private int coordinateOriginX,coordinateOriginY;
 
@@ -63,7 +63,14 @@ public final class SelectionTranslationSheet extends AppCompatDialogFragment {
     SelectionTranslationSheet sheet = new SelectionTranslationSheet();
     Bundle args = new Bundle();
     args.putString("selected", paragraph.getOriginalText().substring(start, end));
+    try {
+      args.putString("paragraphLanguage", com.example.bilingualreader.translation.LookupQuery.source(
+          paragraph.getOriginalText(), com.example.bilingualreader.translation.LookupQuery.AUTO));
+    } catch (com.example.bilingualreader.contract.model.AppException ignored) {
+      // The selected text and reader setting are still available as fallbacks.
+    }
     args.putString("chapterId", paragraph.getChapterId());
+    args.putString("paragraphId", paragraph.getParagraphId());
     if(paragraph.getOriginalText().codePointCount(start,end)<=SelectionContext.MAX_POINTS) {
       TranslationInput.Context context=SelectionContext.fromParagraph(paragraph.getOriginalText(),start,end);
       args.putString("contextText",context.getText());args.putInt("contextStart",context.getStart());args.putInt("contextEnd",context.getEnd());
@@ -119,26 +126,61 @@ public final class SelectionTranslationSheet extends AppCompatDialogFragment {
         ?new TranslationInput.Context(requireArguments().getString("contextText"),
             requireArguments().getInt("contextStart"),requireArguments().getInt("contextEnd")):null;
     ((TextView) view.findViewById(R.id.selection_source)).setText(selected);
-    View save=view.findViewById(R.id.selection_save);
+    ImageButton save = view.findViewById(R.id.selection_save);
+    android.content.Context app = requireContext().getApplicationContext();
+    ReaderLocalStore local = new ReaderLocalStore(app);
+    AccountClient account = new AccountClient(app);
+    CloudExpressionClient cloud = new CloudExpressionClient(app);
+    android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    updateFavoriteIcon(save, local.expressions().contains(selected));
+    if (account.signedIn() && !save.isSelected()) {
+      new Thread(() -> {
+        try {
+          boolean saved = cloud.list().stream().anyMatch(entry -> selected.equals(entry.text));
+          if (saved) main.post(() -> {
+            if (getView() == view) updateFavoriteIcon(save, true);
+          });
+        } catch (Exception ignored) {
+          // Saving remains available if the cloud collection could not be read.
+        }
+      }, "read-cloud-expression").start();
+    }
     save.setOnClickListener(v -> {
-      android.content.Context app=requireContext().getApplicationContext();
-      if(!new AccountClient(app).signedIn()) {
-        new ReaderLocalStore(app).saveExpression(selected);
+      if (selected.trim().isEmpty() || save.isSelected()) return;
+      Bundle source = new Bundle();
+      source.putString("bookId", requireArguments().getString("bookId"));
+      source.putString("title", requireArguments().getString("bookTitle"));
+      source.putString("chapterId", requireArguments().getString("chapterId"));
+      source.putString("paragraphId", requireArguments().getString("paragraphId"));
+      source.putString("example", requireArguments().getString("contextText", selected));
+      UiState<String> result = vm.result.getValue();
+      if (result != null && result.status == UiState.Status.SUCCESS) source.putString("meaning", result.data);
+      if(!account.signedIn()) {
+        local.saveExpression(selected);
+        local.saveExpressionSource("", selected, source);
+        updateFavoriteIcon(save, true);
         Toast.makeText(requireContext(), "已收藏在本机；登录后可手动同步", Toast.LENGTH_SHORT).show();
         return;
       }
       save.setEnabled(false);
+      String username = account.username();
       new Thread(() -> {
         try {
-          boolean exists=new CloudExpressionClient(app).save(selected);
-          if(isAdded()&&getView()==view)requireActivity().runOnUiThread(() -> {
+          boolean exists=cloud.save(selected);
+          local.saveExpressionSource(username, selected, source);
+          main.post(() -> {
+            if (getView() != view) return;
             save.setEnabled(true);
+            updateFavoriteIcon(save, true);
             Toast.makeText(requireContext(),exists?"云端已收藏":"已收藏到当前账号",Toast.LENGTH_SHORT).show();
           });
         }catch(Exception error){
-          new ReaderLocalStore(app).saveExpression(selected);
-          if(isAdded()&&getView()==view)requireActivity().runOnUiThread(() -> {
+          local.saveExpression(selected);
+          local.saveExpressionSource("", selected, source);
+          main.post(() -> {
+            if (getView() != view) return;
             save.setEnabled(true);
+            updateFavoriteIcon(save, true);
             Toast.makeText(requireContext(),"云端保存失败，已暂存本机："+error.getMessage(),Toast.LENGTH_LONG).show();
           });
         }
@@ -147,22 +189,20 @@ public final class SelectionTranslationSheet extends AppCompatDialogFragment {
     ImageButton speak=view.findViewById(R.id.selection_pronounce);
     TextView voiceStatus=view.findViewById(R.id.selection_voice_status);
     View voiceSettings=view.findViewById(R.id.selection_voice_settings);
-    pronunciation=new EnglishPronunciation(requireContext(),voiceState->{
-      boolean playing=voiceState==EnglishPronunciation.State.SPEAKING;
+    pronunciation=new TextPronunciation(requireContext(), pronunciationLocale(selected), voiceState->{
+      boolean playing=voiceState==TextPronunciation.State.SPEAKING;
       speak.setImageResource(playing?R.drawable.ic_stop_pronounce:R.drawable.ic_pronounce);
       speak.setContentDescription(getString(playing?R.string.selection_stop_pronounce:R.string.selection_pronounce));
-      int message=voiceState==EnglishPronunciation.State.PREPARING?R.string.selection_voice_preparing
-          :voiceState==EnglishPronunciation.State.UNAVAILABLE?R.string.selection_voice_missing
-          :voiceState==EnglishPronunciation.State.ERROR?R.string.selection_voice_error:0;
+      int message=voiceState==TextPronunciation.State.PREPARING?R.string.selection_voice_preparing
+          :voiceState==TextPronunciation.State.UNAVAILABLE?R.string.selection_voice_missing
+          :voiceState==TextPronunciation.State.ERROR?R.string.selection_voice_error:0;
       voiceStatus.setVisibility(message==0?View.GONE:View.VISIBLE);
       if(message!=0)voiceStatus.setText(message);
-      voiceSettings.setVisibility(voiceState==EnglishPronunciation.State.UNAVAILABLE?View.VISIBLE:View.GONE);
+      voiceSettings.setVisibility(voiceState==TextPronunciation.State.UNAVAILABLE?View.VISIBLE:View.GONE);
     });
     speak.setOnClickListener(v->pronunciation.play(selected));
     voiceSettings.setOnClickListener(v->{
-      android.content.Intent install=new android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
-      String engine=pronunciation.enginePackage();if(engine!=null)install.setPackage(engine);
-      try {startActivity(install);}catch(android.content.ActivityNotFoundException unavailable) {
+      if (!pronunciation.openVoiceSettings(requireContext())) {
         Toast.makeText(requireContext(),R.string.selection_voice_settings_missing,Toast.LENGTH_LONG).show();
       }
     });
@@ -194,6 +234,30 @@ public final class SelectionTranslationSheet extends AppCompatDialogFragment {
               dismiss();
             });
     if (vm.result.getValue() == null) vm.translate(selected,context);
+  }
+
+  private static void updateFavoriteIcon(ImageButton button, boolean saved) {
+    button.setSelected(saved);
+    button.setImageAlpha(saved ? 255 : 90);
+    button.setContentDescription(saved ? "已收藏" : "收藏");
+  }
+
+  private java.util.Locale pronunciationLocale(String selected) {
+    String paragraphLanguage = requireArguments().getString("paragraphLanguage", "");
+    String readerLanguage = requireContext().getSharedPreferences("reader_translation", 0)
+        .getString("source", "en");
+    try {
+      String language = com.example.bilingualreader.translation.LookupQuery.source(selected, com.example.bilingualreader.translation.LookupQuery.AUTO);
+      if ("zh-CN".equals(language)) {
+        if ("ja".equals(paragraphLanguage) || "ko".equals(paragraphLanguage))
+          language = paragraphLanguage;
+        else if ("ja".equals(readerLanguage) || "ko".equals(readerLanguage))
+          language = readerLanguage;
+      }
+      return java.util.Locale.forLanguageTag("en".equals(language) ? "en-US" : language);
+    } catch (com.example.bilingualreader.contract.model.AppException ignored) {
+      return java.util.Locale.forLanguageTag(paragraphLanguage.isEmpty() ? readerLanguage : paragraphLanguage);
+    }
   }
 
   @Override

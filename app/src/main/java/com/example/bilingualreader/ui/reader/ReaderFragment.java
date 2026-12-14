@@ -72,13 +72,24 @@ public final class ReaderFragment extends BaseFragment {
               manager.findFragmentByTag(SelectionTranslationSheet.TAG);
           if (previous instanceof SelectionTranslationSheet)
             ((SelectionTranslationSheet) previous).dismissNow();
-          SelectionTranslationSheet.create(paragraph, start, end, bounds)
-              .showNow(manager, SelectionTranslationSheet.TAG);
+          SelectionTranslationSheet sheet = SelectionTranslationSheet.create(paragraph, start, end, bounds);
+          sheet.requireArguments().putString("bookId", bookId());
+          sheet.requireArguments().putString("bookTitle", requireArguments().getString("title", ""));
+          sheet.showNow(manager, SelectionTranslationSheet.TAG);
         });
     adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT);
     list.setLayoutManager(layout);
     list.setAdapter(adapter);
     controls = new ReaderControls(this, view);
+    view.findViewById(R.id.reader_footer).setOnClickListener(v -> controls.toggle());
+    android.content.SharedPreferences onboarding = requireContext().getSharedPreferences("ui_onboarding", 0);
+    boolean hintDismissed = onboarding.getBoolean("reader_hint_dismissed", false);
+    view.findViewById(R.id.reader_hint_close).setOnClickListener(v -> {
+      onboarding.edit().putBoolean("reader_hint_dismissed", true).apply();
+      view.findViewById(R.id.reader_hint).setTag(false);
+      view.findViewById(R.id.reader_hint).setVisibility(View.GONE);
+    });
+    view.findViewById(R.id.reader_hint).setTag(!hintDismissed);
     ((TextView) view.findViewById(R.id.reader_book_name))
         .setText(requireArguments().getString("title", "阅读"));
     list.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> updateReadingInfo());
@@ -191,6 +202,8 @@ public final class ReaderFragment extends BaseFragment {
               if (!row.getParagraph().getChapterId().equals(current.data.chapter.getChapterId()))
                 return;
             adapter.submit(content.data);
+            if (!content.data.isEmpty() && Boolean.TRUE.equals(view.findViewById(R.id.reader_hint).getTag()))
+              view.findViewById(R.id.reader_hint).setVisibility(View.VISIBLE);
             ((TextView) view.findViewById(R.id.error)).setText("本章节暂无可显示的正文，请选择其他章节。");
             view.findViewById(R.id.error)
                 .setVisibility(content.data.isEmpty() ? View.VISIBLE : View.GONE);

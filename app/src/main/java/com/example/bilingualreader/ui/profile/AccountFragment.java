@@ -1,5 +1,6 @@
 package com.example.bilingualreader.ui.profile;
 
+import com.google.android.material.button.MaterialButton;
 import android.os.Bundle;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -41,7 +42,7 @@ public final class AccountFragment extends BaseFragment {
       }catch(Exception error){toast("导出失败："+error.getMessage());}finally{exportJson=null;}
     });
   }
-  private Button button(LinearLayout form,String label,Runnable action){Button b=new Button(requireContext());b.setText(label);form.addView(b);b.setOnClickListener(v->action.run());return b;}
+  private Button button(LinearLayout form,String label,Runnable action){Button b=new MaterialButton(requireContext());b.setText(label);form.addView(b);b.setOnClickListener(v->action.run());return b;}
   private void toast(String message){if(isAdded())Toast.makeText(requireContext(),message,Toast.LENGTH_LONG).show();}
   private LinearLayout dialogForm(){LinearLayout form=new LinearLayout(requireContext());form.setOrientation(LinearLayout.VERTICAL);form.setPadding(dp(24),0,dp(24),0);return form;}
   private interface Work {JSONObject go()throws Exception;}
@@ -66,9 +67,9 @@ public final class AccountFragment extends BaseFragment {
     usage=new TextView(requireContext());form.addView(usage);
     name=field(form,"用户名（3–32 位字母、数字或下划线）",InputType.TYPE_CLASS_TEXT);
     password=field(form,"密码（至少 10 位）",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    login=new Button(requireContext());login.setText("登录");form.addView(login);
-    register=new Button(requireContext());register.setText("注册");form.addView(register);
-    logout=new Button(requireContext());logout.setText("退出登录");form.addView(logout);
+    login=new MaterialButton(requireContext());login.setText("登录");form.addView(login);
+    register=new MaterialButton(requireContext());register.setText("注册");form.addView(register);
+    logout=new MaterialButton(requireContext());logout.setText("退出登录");form.addView(logout);
     recover=button(form,"忘记密码？使用恢复码",this::recoverPassword);
     change=button(form,"修改密码",this::changePassword);
     rotate=button(form,"生成新的恢复码",this::rotateCode);

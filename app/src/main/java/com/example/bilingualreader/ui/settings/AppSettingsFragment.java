@@ -46,6 +46,7 @@ public final class AppSettingsFragment extends BaseFragment {
                     .setMessage("版本 " + BuildConfig.VERSION_NAME + "\n小说与视频中的外语学习")
                     .setPositiveButton("确定", null)
                     .show());
+    view.findViewById(R.id.app_pronunciation).setOnClickListener(v -> PronunciationDialog.show(requireContext()));
   }
 
   @Override
