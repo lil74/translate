@@ -8,5 +8,6 @@
         android:layout_height="wrap_content" android:text="同步本机收藏到当前账号"
         android:visibility="gone"/>
     <ListView android:id="@+id/expressions_list" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1"/>
+        android:layout_height="0dp" android:layout_weight="1"
+        android:divider="@android:color/transparent" android:dividerHeight="12dp"/>
 </LinearLayout>

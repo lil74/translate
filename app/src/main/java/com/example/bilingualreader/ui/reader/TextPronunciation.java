@@ -1,17 +1,20 @@
 package com.example.bilingualreader.ui.reader;
 
 import android.content.Context;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.media.AudioAttributes;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.tts.*;
 import java.util.*;
 
-/** User-triggered English speech. Only selected text is spoken; no paragraph or vendor key is sent. */
-public final class EnglishPronunciation implements AutoCloseable {
+/** User-triggered speech. Only selected text is spoken; no paragraph or vendor key is sent. */
+public final class TextPronunciation implements AutoCloseable {
   public enum State { IDLE, PREPARING, SPEAKING, UNAVAILABLE, ERROR }
   public interface Listener {void changed(State state);}
   private final Context context;
+  private final Locale locale;
   private final Handler main=new Handler(Looper.getMainLooper());
   private Listener listener;
   private TextToSpeech engine;
@@ -19,8 +22,8 @@ public final class EnglishPronunciation implements AutoCloseable {
   private boolean ready,closed;
   private State state=State.IDLE;
   private int engineGeneration;
-  public EnglishPronunciation(Context context,Listener listener) {
-    this.context=context.getApplicationContext();this.listener=listener;
+  public TextPronunciation(Context context,Locale locale,Listener listener) {
+    this.context=context.getApplicationContext();this.listener=listener;this.locale=locale;
   }
   public State state(){return state;}
   public void play(String text) {
@@ -41,17 +44,17 @@ public final class EnglishPronunciation implements AutoCloseable {
     if(closed || engine==null || generation!=engineGeneration)return;
     if(status!=TextToSpeech.SUCCESS){pending=null;publish(State.UNAVAILABLE);return;}
     try {
-      int language=engine.setLanguage(Locale.US);
-      if(language<0)language=engine.setLanguage(Locale.UK);
-      if(language<0)language=engine.setLanguage(Locale.ENGLISH);
+      int language=engine.setLanguage(locale);
+      if(language<0 && "en".equals(locale.getLanguage())) language=engine.setLanguage(Locale.UK);
+      if(language<0)language=engine.setLanguage(new Locale(locale.getLanguage()));
       if(language<0){pending=null;publish(State.UNAVAILABLE);return;}
       Set<Voice> available=engine.getVoices();
       if(available!=null) {
-        List<Voice> english=new ArrayList<>();
-        for(Voice voice:available)if("en".equals(voice.getLocale().getLanguage()))english.add(voice);
-        english.sort(Comparator.comparing(Voice::isNetworkConnectionRequired)
-            .thenComparing(v->!"US".equals(v.getLocale().getCountry())));
-        if(!english.isEmpty())engine.setVoice(english.get(0));
+        List<Voice> matching=new ArrayList<>();
+        for(Voice voice:available)if(locale.getLanguage().equals(voice.getLocale().getLanguage()) && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) matching.add(voice);
+        matching.sort(Comparator.comparing(Voice::isNetworkConnectionRequired)
+            .thenComparing(v->!locale.getCountry().equals(v.getLocale().getCountry())));
+        if(!matching.isEmpty())engine.setVoice(matching.get(0));
       }
       engine.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
           .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
@@ -69,7 +72,7 @@ public final class EnglishPronunciation implements AutoCloseable {
   private void speak() {
     String text=pending;pending=null;
     if(text==null || engine==null)return;
-    current=UUID.randomUUID().toString();publish(State.SPEAKING);
+    current=UUID.randomUUID().toString();publish(State.PREPARING);
     try {
       if(engine.speak(text,TextToSpeech.QUEUE_FLUSH,null,current)==TextToSpeech.ERROR) {
         current=null;publish(State.ERROR);
@@ -85,7 +88,23 @@ public final class EnglishPronunciation implements AutoCloseable {
     if(engine!=null)try{engine.stop();}catch(RuntimeException ignored){}
     if(!closed)publish(State.IDLE);
   }
-  public String enginePackage(){return engine==null?null:engine.getDefaultEngine();}
+  public boolean openVoiceSettings(Context screen) {
+    Intent install = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+    String enginePackage = engine == null ? null : engine.getDefaultEngine();
+    if (enginePackage != null) install.setPackage(enginePackage);
+    if (launch(screen, install)) return true;
+    if (launch(screen, new Intent("com.android.settings.TTS_SETTINGS"))) return true;
+    return launch(screen, new Intent(android.provider.Settings.ACTION_SETTINGS));
+  }
+
+  private static boolean launch(Context screen, Intent intent) {
+    try {
+      screen.startActivity(intent);
+      return true;
+    } catch (ActivityNotFoundException | SecurityException unavailable) {
+      return false;
+    }
+  }
   @Override public void close() {
     if(closed)return;
     stop();closed=true;listener=null;engineGeneration++;

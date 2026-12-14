@@ -147,6 +147,14 @@ public final class MainActivity extends AppCompatActivity {
     push(fragment);
   }
 
+  public void openBookImport() {
+    BookshelfFragment fragment = new BookshelfFragment();
+    Bundle args = new Bundle();
+    args.putBoolean("importOnOpen", true);
+    fragment.setArguments(args);
+    push(fragment);
+  }
+
   public void openBookmark(
       String book,
       String title,
@@ -164,6 +172,10 @@ public final class MainActivity extends AppCompatActivity {
     push(com.example.bilingualreader.ui.lookup.WordDetailFragment.create(word));
   }
 
+  public void openLookupDetail(String text, int direction) {
+    push(com.example.bilingualreader.ui.lookup.WordDetailFragment.create(text, direction));
+  }
+
   public void openVideo() {
     push(new com.example.bilingualreader.ui.video.VideoFragment());
   }
@@ -173,10 +185,15 @@ public final class MainActivity extends AppCompatActivity {
   }
 
   public void openVideoProject(String uri) {
+    openVideoProject(uri, -1L);
+  }
+
+  public void openVideoProject(String uri, long startMs) {
     com.example.bilingualreader.ui.video.VideoFragment fragment =
         new com.example.bilingualreader.ui.video.VideoFragment();
     Bundle args = new Bundle();
     args.putString("videoUri", uri);
+    args.putLong("startMs", startMs);
     fragment.setArguments(args);
     push(fragment);
   }

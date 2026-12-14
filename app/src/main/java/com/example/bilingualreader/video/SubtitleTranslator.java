@@ -7,13 +7,34 @@ import java.util.*;
 
 /** One cue at a time to also support the existing isolated single-item service binding. */
 public final class SubtitleTranslator {
+  private static boolean continues(SubtitleSegment previous, SubtitleSegment next,
+      long sentenceStart, int sentenceLength) {
+    String before = previous.sourceText.trim();
+    String after = next.sourceText.trim();
+    long gap = next.startMs - previous.endMs;
+    return previous.textSource == next.textSource
+        && gap >= 0 && gap <= 500 && next.endMs - sentenceStart <= 12000
+        && sentenceLength + 1 + after.length() <= 240
+        && (Character.isLetterOrDigit(before.charAt(before.length() - 1)) || before.endsWith(","))
+        && after.charAt(0) >= 'a' && after.charAt(0) <= 'z';
+  }
+
   public interface Progress { void completed(SubtitleSegment cue) throws AppException; }
   public void translate(List<SubtitleSegment> cues, TranslationService service,
       String source, String target, Progress progress) throws AppException {
-    for (SubtitleSegment cue : cues) {
+    for (int start = 0, end; start < cues.size(); start = end) {
       if (Thread.currentThread().isInterrupted()) throw cancelled();
-      if (cue.translatedText != null) continue;
-      List<String> parts = split(cue.sourceText);
+      SubtitleSegment cue = cues.get(start);
+      StringBuilder sentence = new StringBuilder(cue.sourceText);
+      end = start + 1;
+      while ("en".equals(source) && end < cues.size()
+          && continues(cues.get(end - 1), cues.get(end), cue.startMs, sentence.length())) {
+        sentence.append(' ').append(cues.get(end).sourceText.trim());
+        end++;
+      }
+      List<SubtitleSegment> group = cues.subList(start, end);
+      if (group.stream().allMatch(item -> item.translatedText != null)) continue;
+      List<String> parts = split(sentence.toString());
       StringBuilder translated = new StringBuilder();
       String provider = null, version = null;
       for (int n=0; n<parts.size(); n++) {
@@ -34,7 +55,8 @@ public final class SubtitleTranslator {
         translated.append(output.getTranslatedText());
       }
       if (Thread.currentThread().isInterrupted()) throw cancelled();
-      progress.completed(cue.translated(translated.toString(), provider, version));
+      for (SubtitleSegment item : group)
+        progress.completed(item.translated(translated.toString(), provider, version));
     }
   }
   static List<String> split(String text) {

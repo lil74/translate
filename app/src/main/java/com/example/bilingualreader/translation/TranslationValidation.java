@@ -32,9 +32,9 @@ public final class TranslationValidation {
     boolean forward = ("en".equals(request.getSourceLanguage()) || "ko".equals(request.getSourceLanguage())
         || "ja".equals(request.getSourceLanguage())) && "zh-CN".equals(request.getTargetLanguage());
     boolean reverse = "zh-CN".equals(request.getSourceLanguage())
-        && "en".equals(request.getTargetLanguage());
+        && Arrays.asList("en", "ja", "ko").contains(request.getTargetLanguage());
     if (!forward && !reverse) {
-      throw new AppException(ErrorCode.UNSUPPORTED_LANGUAGE, "当前支持英语、韩语、日语翻译为简体中文，以及中文翻译为英语", false);
+      throw new AppException(ErrorCode.UNSUPPORTED_LANGUAGE, "当前支持英语、韩语、日语与简体中文互译", false);
     }
     if (isBlank(request.getTaskId()) || isBlank(request.getRequestId())
         || request.getItems().isEmpty() || request.getItems().size() > 8) {

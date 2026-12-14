@@ -13,6 +13,7 @@ import java.util.Locale;
 
 public final class HomeFragment extends BaseFragment {
   private HomeViewModel vm;
+  private String coverPath;
 
   public HomeFragment() {
     super(R.layout.fragment_home);
@@ -38,6 +39,18 @@ public final class HomeFragment extends BaseFragment {
           if (s.data != null) vm.books(s.data);
         });
     view.findViewById(R.id.home_lookup).setOnClickListener(v -> host().openLookup());
+    view.findViewById(R.id.home_sample).setOnClickListener(v -> vm.openSample(requireContext()));
+    view.findViewById(R.id.home_import).setOnClickListener(v -> host().openBookImport());
+    vm.sample.observe(getViewLifecycleOwner(), result -> {
+      boolean busy = result != null && result.status == UiState.Status.LOADING;
+      view.findViewById(R.id.home_sample).setEnabled(!busy);
+      ((TextView) view.findViewById(R.id.home_sample)).setText(busy ? "正在准备短文…" : "开始阅读这篇短文");
+      if (result == null || busy) return;
+      vm.sample.setValue(null);
+      if (result.status == UiState.Status.SUCCESS)
+        host().openReader(result.data.getBookId(), result.data.getTitle(), null, null);
+      else Toast.makeText(requireContext(), result.message, Toast.LENGTH_LONG).show();
+    });
     view.findViewById(R.id.home_library).setOnClickListener(v -> host().openBookshelf(false));
     view.findViewById(R.id.home_videos).setOnClickListener(v -> host().openVideoLibrary());
     view.findViewById(R.id.home_video)
@@ -58,6 +71,15 @@ public final class HomeFragment extends BaseFragment {
     vm.summary.observe(
         getViewLifecycleOwner(),
         s -> {
+          boolean hasBook = s.book != null;
+          boolean hasVideo = s.video.videoUri != null;
+          view.findViewById(R.id.home_continue_heading).setVisibility(hasBook || hasVideo ? View.VISIBLE : View.GONE);
+          view.findViewById(R.id.home_book).setVisibility(hasBook ? View.VISIBLE : View.GONE);
+          view.findViewById(R.id.home_video).setVisibility(hasVideo ? View.VISIBLE : View.GONE);
+          view.findViewById(R.id.home_welcome).setVisibility(hasBook || hasVideo ? View.GONE : View.VISIBLE);
+          ((TextView) view.findViewById(R.id.home_intro)).setText(hasBook || hasVideo
+              ? "从上次停下的地方，继续一点点。" : "从一个故事，开始走近另一种语言。");
+          showBookCover(view, s.book == null ? null : s.book.getCoverPath());
           ((TextView) view.findViewById(R.id.home_book_title))
               .setText(s.book == null ? "还没有阅读记录" : s.book.getTitle());
           ((TextView) view.findViewById(R.id.home_book_position))
@@ -87,6 +109,34 @@ public final class HomeFragment extends BaseFragment {
           ((TextView) view.findViewById(R.id.home_video_action))
               .setText(video ? "继续观看 →" : "打开视频 →");
         });
+  }
+
+  private void showBookCover(View root, String path) {
+    ImageView cover = root.findViewById(R.id.home_book_cover);
+    if (java.util.Objects.equals(coverPath, path)) return;
+    coverPath = path;
+    cover.setImageResource(R.drawable.ic_home_library);
+    if (path == null || path.isEmpty()) return;
+    graph().io.execute(() -> {
+      android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+      options.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeFile(path, options);
+      options.inSampleSize = 1;
+      while (options.outWidth / options.inSampleSize > 288
+          || options.outHeight / options.inSampleSize > 384) options.inSampleSize *= 2;
+      options.inJustDecodeBounds = false;
+      android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(path, options);
+      if (bitmap == null) return;
+      new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+        if (getView() == root && path.equals(coverPath)) cover.setImageBitmap(bitmap);
+        else bitmap.recycle();
+      });
+    });
+  }
+
+  @Override public void onDestroyView() {
+    coverPath = null;
+    super.onDestroyView();
   }
 
   @Override

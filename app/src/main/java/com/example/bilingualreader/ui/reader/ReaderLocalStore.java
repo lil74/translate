@@ -1,6 +1,7 @@
 package com.example.bilingualreader.ui.reader;
 
 import android.content.*;
+import android.os.Bundle;
 import java.util.*;
 import org.json.*;
 
@@ -44,6 +45,35 @@ public final class ReaderLocalStore {
     java.util.List<String> rows = expressions();
     rows.remove(expression);
     prefs.edit().putString("expressions", new JSONArray(rows).toString()).apply();
+  }
+
+  public void saveExpressionSource(String account, String expression, Bundle source) {
+    JSONObject data = new JSONObject();
+    for (String key : source.keySet()) {
+      try { data.put(key, source.get(key)); }
+      catch (JSONException error) { throw new IllegalArgumentException(error); }
+    }
+    saveExpressionSource(account, expression, data);
+  }
+
+  public void saveExpressionSource(String account, String expression, JSONObject data) {
+    prefs.edit().putString(expressionSourceKey(account, expression), data.toString()).apply();
+  }
+
+  public JSONObject expressionSource(String account, String expression) {
+    try {
+      return new JSONObject(prefs.getString(expressionSourceKey(account, expression), "{}"));
+    } catch (JSONException ignored) {
+      return new JSONObject();
+    }
+  }
+
+  public void removeExpressionSource(String account, String expression) {
+    prefs.edit().remove(expressionSourceKey(account, expression)).apply();
+  }
+
+  private static String expressionSourceKey(String account, String expression) {
+    return "expressionSource:" + account.length() + ":" + account + expression.trim();
   }
 
   public static final class Bookmark {

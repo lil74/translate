@@ -1,8 +1,12 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/paletteBackground">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
       <TextView android:id="@+id/reader_book_name" android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:paddingHorizontal="24dp" android:textSize="13sp" android:textColor="?attr/paletteMuted" android:singleLine="true" android:ellipsize="end"/>
+      <LinearLayout android:id="@+id/reader_hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="24dp" android:paddingEnd="8dp" android:background="?attr/paletteSoft" android:visibility="gone">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:paddingVertical="12dp" android:text="轻点正文中间打开设置，长按选词查询。" android:textSize="13sp" android:textColor="?attr/paletteInk"/>
+        <TextView android:id="@+id/reader_hint_close" android:layout_width="64dp" android:layout_height="48dp" android:gravity="center" android:text="知道了" android:textColor="?attr/palettePrimary" android:clickable="true" android:focusable="true" android:background="?attr/selectableItemBackground"/>
+      </LinearLayout>
       <androidx.recyclerview.widget.RecyclerView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:paddingHorizontal="24dp" android:paddingVertical="12dp" android:clipToPadding="false"/>
-      <LinearLayout android:id="@+id/reader_footer" android:layout_width="match_parent" android:layout_height="32dp" android:paddingHorizontal="24dp" android:gravity="center_vertical">
+      <LinearLayout android:clickable="true" android:focusable="true" android:contentDescription="打开阅读设置与目录" android:background="?attr/selectableItemBackground" android:id="@+id/reader_footer" android:layout_width="match_parent" android:layout_height="48dp" android:paddingHorizontal="24dp" android:gravity="center_vertical">
         <TextView android:id="@+id/reader_footer_chapter" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="?attr/paletteMuted" android:singleLine="true" android:ellipsize="end"/>
         <TextView android:id="@+id/reader_footer_progress" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="12dp" android:textSize="12sp" android:textColor="?attr/paletteMuted"/>
       </LinearLayout>

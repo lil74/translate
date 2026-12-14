@@ -12,5 +12,6 @@
 </LinearLayout></com.google.android.material.card.MaterialCardView>
 <TextView style="@style/HomeHeading" android:text="其他设置"/>
 <TextView android:id="@+id/app_translation_service" style="@style/HomeRow" android:text="翻译服务　›"/>
+<TextView android:id="@+id/app_pronunciation" style="@style/HomeRow" android:text="语音与发音　›"/>
 <TextView android:id="@+id/app_about" style="@style/HomeRow" android:text="关于轻阅　›"/>
 </LinearLayout></ScrollView>

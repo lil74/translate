@@ -2,13 +2,16 @@ package com.example.bilingualreader.ui.profile;
 
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import androidx.annotation.*;
 import com.example.bilingualreader.R;
 import com.example.bilingualreader.ui.BaseFragment;
+import com.example.bilingualreader.ui.lookup.LocalDictionary;
 import com.example.bilingualreader.ui.reader.ReaderLocalStore;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.util.*;
+import org.json.JSONObject;
 
 /** Account collection is authoritative while signed in; old local items need explicit migration. */
 public final class ExpressionsFragment extends BaseFragment {
@@ -32,16 +35,63 @@ public final class ExpressionsFragment extends BaseFragment {
     status=view.findViewById(R.id.expressions_status);
     sync=view.findViewById(R.id.expressions_sync_local);
     ListView list=view.findViewById(R.id.expressions_list);
-    adapter=new ArrayAdapter<>(requireContext(),android.R.layout.simple_list_item_1,texts);
+    adapter=new ArrayAdapter<String>(requireContext(),R.layout.item_expression,R.id.expression_title,texts) {
+      @Override public View getView(int position, View recycled, ViewGroup parent) {
+        View card=super.getView(position,recycled,parent);
+        TextView meaning=card.findViewById(R.id.expression_meaning);
+        String expression=getItem(position);
+        JSONObject source = local.expressionSource(scope(position), expression);
+        setPreview(card.findViewById(R.id.expression_example), source.optString("example"));
+        String title = source.optString("title");
+        if (source.has("videoUri")) {
+          long seconds = source.optLong("startMs") / 1000;
+          title += String.format(Locale.ROOT, " · %02d:%02d", seconds / 60, seconds % 60);
+        }
+        setPreview(card.findViewById(R.id.expression_source), title.isEmpty() ? "" : title + "  ›");
+        meaning.setText(null);
+        meaning.setVisibility(View.GONE);
+        Object binding=new Object();
+        meaning.setTag(binding);
+        if (!source.optString("meaning").isEmpty()) {
+          setPreview(meaning, source.optString("meaning"));
+          return card;
+        }
+        LocalDictionary.find(getContext(),expression,entry->{
+          if(meaning.getTag()!=binding || entry==null || entry.meaning.trim().isEmpty())return;
+          meaning.setText(entry.meaning);
+          meaning.setVisibility(View.VISIBLE);
+        },error->{});
+        return card;
+      }
+    };
     list.setAdapter(adapter);
-    list.setOnItemClickListener((parent,item,position,id)->host().openWord(texts.get(position)));
+    list.setOnItemClickListener((parent,item,position,id)->openExpression(position));
     list.setOnItemLongClickListener((parent,item,position,id)->{
       if(!busy)confirmDelete(position);return true;
     });
     sync.setOnClickListener(v->confirmSync());
   }
+  private static void setPreview(TextView view, String text) {
+    view.setText(text);
+    view.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+  }
+  private String scope(int position) {
+    return showingCloud && position < remote.size() ? account.username() : "";
+  }
+  private void openExpression(int position) {
+    String text = texts.get(position);
+    JSONObject source = local.expressionSource(scope(position), text);
+    if (source.has("videoUri")) {
+      host().openVideoProject(source.optString("videoUri"), source.optLong("startMs"));
+    } else if (source.has("bookId")) {
+      host().openReader(source.optString("bookId"), source.optString("title"),
+          source.optString("chapterId"), source.optString("paragraphId"));
+    } else {
+      host().openWord(text);
+    }
+  }
   @Override public void onResume(){
-    super.onResume();host().page("单词与短语收藏",true);load();
+    super.onResume();host().page("收藏",true);load();
   }
   private void setBusy(boolean value){busy=value;sync.setEnabled(!value);}
   private void showTexts(Collection<String> values){
@@ -64,11 +114,13 @@ public final class ExpressionsFragment extends BaseFragment {
         if(isAdded())requireActivity().runOnUiThread(()->{
           remote.clear();remote.addAll(rows);
           List<String> values=new ArrayList<>();for(CloudExpressionClient.Entry row:rows)values.add(row.text);
+          for (String pending : local.expressions()) if (!values.contains(pending)) values.add(pending);
           showTexts(values);setBusy(false);
           status.setText(rows.isEmpty()?"当前账号还没有云端收藏。":"账号 "+account.username()+" · 云端收藏 "+rows.size()+" 条");
           sync.setVisibility(local.expressions().isEmpty()?View.GONE:View.VISIBLE);
         });
       }catch(Exception error){if(isAdded())requireActivity().runOnUiThread(()->{
+        showTexts(local.expressions());
         setBusy(false);status.setText("读取云端收藏失败："+error.getMessage());
         sync.setVisibility(local.expressions().isEmpty()?View.GONE:View.VISIBLE);
       });}
@@ -76,15 +128,16 @@ public final class ExpressionsFragment extends BaseFragment {
   }
   private void confirmDelete(int position){
     String text=texts.get(position);
+    String owner = scope(position);
     new MaterialAlertDialogBuilder(requireContext()).setTitle(text)
-        .setMessage(showingCloud?"删除当前账号的云端收藏？":"删除这条本机收藏？")
+        .setMessage(owner.isEmpty()?"删除这条本机收藏？":"删除当前账号的云端收藏？")
         .setNegativeButton("取消",null)
         .setPositiveButton("删除",(dialog,which)->{
-          if(!showingCloud){local.removeExpression(text);load();return;}
+          if(owner.isEmpty()){local.removeExpression(text);local.removeExpressionSource("",text);load();return;}
           CloudExpressionClient.Entry entry=remote.get(position);
           setBusy(true);status.setText("正在删除云端收藏…");
           new Thread(()->{
-            try{cloud.delete(entry);if(isAdded())requireActivity().runOnUiThread(()->{setBusy(false);load();});}
+            try{cloud.delete(entry);local.removeExpressionSource(owner,text);if(isAdded())requireActivity().runOnUiThread(()->{setBusy(false);load();});}
             catch(Exception error){if(isAdded())requireActivity().runOnUiThread(()->{setBusy(false);status.setText("删除失败："+error.getMessage());});}
           },"cloud-expression-delete").start();
         }).show();
@@ -100,7 +153,14 @@ public final class ExpressionsFragment extends BaseFragment {
     new Thread(()->{
       int completed=0;String failure=null;
       for(String text:pending){
-        try{cloud.save(text);local.removeExpression(text);completed++;}
+        try{
+          cloud.save(text);
+          JSONObject source = local.expressionSource("", text);
+          if (source.length() > 0) local.saveExpressionSource(account.username(), text, source);
+          local.removeExpression(text);
+          local.removeExpressionSource("", text);
+          completed++;
+        }
         catch(Exception error){failure=error.getMessage();break;}
       }
       final int count=completed;final String message=failure;

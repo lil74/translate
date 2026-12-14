@@ -22,7 +22,7 @@ public final class AccountClient {
     prefs=context.getSharedPreferences("reader_account",Context.MODE_PRIVATE);
   }
   String endpoint() { return BuildConfig.ACCOUNT_BASE_URL; }
-  String username() { return prefs.getString("username",""); }
+  public String username() { return prefs.getString("username",""); }
   public boolean signedIn() { return !username().isEmpty() && prefs.contains("session"); }
 
   void clear() { prefs.edit().remove("username").remove("session").apply(); }

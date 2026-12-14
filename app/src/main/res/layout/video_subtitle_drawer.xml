@@ -12,6 +12,19 @@
   <TextView android:id="@+id/video_drawer_empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="暂无字幕" android:textColor="#DDE3E8" android:visibility="gone"/>
   <ScrollView android:id="@+id/video_drawer_style" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingVertical="12dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="字幕模式" android:textColor="#FFFFFF"/>
+    <RadioGroup android:id="@+id/video_caption_modes" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical">
+     <RadioButton android:id="@+id/video_mode_translation" android:layout_width="match_parent"
+         android:layout_height="48dp" android:text="仅译文" android:textColor="#FFFFFF" android:buttonTint="#FFFFFF"/>
+     <RadioButton android:id="@+id/video_mode_original" android:layout_width="match_parent"
+         android:layout_height="48dp" android:text="仅原文" android:textColor="#FFFFFF" android:buttonTint="#FFFFFF"/>
+     <RadioButton android:id="@+id/video_mode_bilingual" android:layout_width="match_parent"
+         android:layout_height="48dp" android:text="双语" android:textColor="#FFFFFF" android:buttonTint="#FFFFFF"/>
+     <RadioButton android:id="@+id/video_mode_off" android:layout_width="match_parent"
+         android:layout_height="48dp" android:text="关闭" android:textColor="#FFFFFF" android:buttonTint="#FFFFFF"/>
+    </RadioGroup>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="画面字幕大小" android:textColor="#FFFFFF"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical">
      <TextView android:id="@+id/video_caption_smaller" style="@style/VideoOverlayButton" android:text="A−" android:contentDescription="减小字幕字号"/>
@@ -24,7 +37,6 @@
      <TextView android:id="@+id/video_caption_middle" style="@style/VideoOverlayButton" android:layout_width="0dp" android:layout_weight="1" android:text="居中"/>
      <TextView android:id="@+id/video_caption_bottom" style="@style/VideoOverlayButton" android:layout_width="0dp" android:layout_weight="1" android:text="下方"/>
     </LinearLayout>
-    <TextView android:id="@+id/video_drawer_hide" style="@style/VideoOverlayButton" android:layout_width="match_parent" android:gravity="start|center_vertical" android:text="隐藏译文"/>
     <TextView android:id="@+id/video_drawer_loop" style="@style/VideoOverlayButton" android:layout_width="match_parent" android:gravity="start|center_vertical" android:text="单句循环：关"/>
    </LinearLayout>
   </ScrollView>

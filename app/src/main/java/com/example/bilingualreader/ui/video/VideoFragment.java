@@ -29,16 +29,20 @@ public final class VideoFragment extends BaseFragment {
   private VideoViewModel vm;
   private ExoPlayer player;
   private PlayerView playerView;
-  private TextView caption;
+  private TextView caption, inlineCaption;
   private CueAdapter adapter, drawerAdapter;
   private RecyclerView drawerList;
   private boolean drawerVisible, drawerStyle;
   private int captionSize = 16, captionPosition = 2;
   private String loadedUri;
+  private long requestedStartMs = -1;
   private long replayEnd = -1;
   private SubtitleSegment replayCue;
   private RecyclerView cueList;
-  private boolean hideTranslation, loopSentence;
+  private boolean loopSentence;
+  private enum CaptionMode { TRANSLATION, ORIGINAL, BILINGUAL, OFF }
+  private static final int[] CAPTION_MODE_IDS = {R.id.video_mode_translation, R.id.video_mode_original, R.id.video_mode_bilingual, R.id.video_mode_off};
+  private CaptionMode captionMode;
   private FrameLayout stage, fullscreenOverlay;
   private ViewGroup stageParent;
   private ViewGroup.LayoutParams stageParams;
@@ -85,6 +89,8 @@ public final class VideoFragment extends BaseFragment {
   @Override public void onViewCreated(@NonNull View view,@Nullable Bundle state) {
     super.onViewCreated(view,state);
     String requested = getArguments() == null ? null : getArguments().getString("videoUri");
+    if (state == null && getArguments() != null)
+      requestedStartMs = getArguments().getLong("startMs", -1);
     vm = new ViewModelProvider(this, new ViewModelProvider.Factory() {
       @NonNull @Override public <T extends ViewModel> T create(@NonNull Class<T> type) {
         return type.cast(new VideoViewModel(requireContext(), graph(), requested));
@@ -95,7 +101,7 @@ public final class VideoFragment extends BaseFragment {
       importDirection = state.getInt("importDirection");
       exportImported = state.getBoolean("exportImported");
     }
-    hideTranslation = state != null && state.getBoolean("hideTranslation");
+    captionMode = CaptionMode.values()[requireContext().getSharedPreferences("video_display", 0).getInt("captionMode", 0)];
     loopSentence = state != null && state.getBoolean("loopSentence");
     drawerVisible = state != null && state.getBoolean("drawerVisible");
     drawerStyle = state != null && state.getBoolean("drawerStyle");
@@ -111,6 +117,7 @@ public final class VideoFragment extends BaseFragment {
     stageParams = stage.getLayoutParams();
     stageIndex = stageParent.indexOfChild(stage);
     caption = view.findViewById(R.id.video_caption);
+    inlineCaption = view.findViewById(R.id.video_inline_caption);
     cueList = view.findViewById(R.id.video_cues);
     cueList.setLayoutManager(new LinearLayoutManager(requireContext()));
     adapter = new CueAdapter();
@@ -143,12 +150,18 @@ public final class VideoFragment extends BaseFragment {
         captionPosition = position; applyCaptionStyle();
       });
     }
-    stage.findViewById(R.id.video_drawer_hide).setOnClickListener(v -> {
-      hideTranslation = !hideTranslation;
-      ((TextView) v).setText(hideTranslation ? "显示译文" : "隐藏译文");
-      adapter.notifyDataSetChanged();
-      drawerAdapter.notifyDataSetChanged();
-      tickCaptions();
+    RadioGroup modes = stage.findViewById(R.id.video_caption_modes);
+    modes.check(CAPTION_MODE_IDS[captionMode.ordinal()]);
+    modes.setOnCheckedChangeListener((group, id) -> {
+      for (int i = 0; i < CAPTION_MODE_IDS.length; i++) {
+        if (CAPTION_MODE_IDS[i] == id) {
+          captionMode = CaptionMode.values()[i];
+          requireContext().getSharedPreferences("video_display", 0).edit()
+              .putInt("captionMode", i).apply();
+          tickCaptions();
+          break;
+        }
+      }
     });
     stage.findViewById(R.id.video_drawer_loop).setOnClickListener(v -> {
       loopSentence = !loopSentence;
@@ -327,6 +340,7 @@ public final class VideoFragment extends BaseFragment {
 
   private void applyCaptionStyle() {
     caption.setTextSize(captionSize);
+    inlineCaption.setTextSize(Math.min(14, captionSize));
     ((TextView) stage.findViewById(R.id.video_caption_size)).setText(String.valueOf(captionSize));
     FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) caption.getLayoutParams();
     params.gravity = new int[]{Gravity.TOP, Gravity.CENTER_VERTICAL, Gravity.BOTTOM}[captionPosition];
@@ -388,7 +402,8 @@ public final class VideoFragment extends BaseFragment {
     findVideoView(R.id.video_playback_error).setVisibility(View.GONE);
     player.setMediaItem(MediaItem.fromUri(Uri.parse(loadedUri)));
     player.prepare();
-    player.seekTo(vm.project().positionMs);
+    player.seekTo(requestedStartMs >= 0 ? requestedStartMs : vm.project().positionMs);
+    requestedStartMs = -1;
   }
 
   private final Runnable ticker =
@@ -419,10 +434,37 @@ public final class VideoFragment extends BaseFragment {
       SubtitleSegment cue = vm.project().cues.get(i);
       if (!(cue.startMs <= position && position < cue.endMs)) continue;
       if (active < 0) active = i;
-      if (text.length() > 0) text.append('\n');
-      text.append(cue.sourceText);
-      if (!hideTranslation && cue.translatedText != null)
-        text.append('\n').append(vm.project().demo ? "【模拟】" : "").append(cue.translatedText);
+      if (!vm.fullScreen) {
+        if (captionMode == CaptionMode.BILINGUAL && cue.translatedText != null) {
+          // Reserve the second line for the translation, even when the source is long.
+          FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) inlineCaption.getLayoutParams();
+          int width = stage.getWidth() - layout.leftMargin - layout.rightMargin
+              - inlineCaption.getPaddingLeft() - inlineCaption.getPaddingRight();
+          text.append(android.text.TextUtils.ellipsize(
+              cue.sourceText.replace('\n', ' '), inlineCaption.getPaint(), Math.max(0, width),
+              android.text.TextUtils.TruncateAt.END));
+        } else if (captionMode == CaptionMode.ORIGINAL
+            || captionMode == CaptionMode.BILINGUAL) {
+          text.append(cue.sourceText);
+        }
+        if ((captionMode == CaptionMode.TRANSLATION || captionMode == CaptionMode.BILINGUAL)
+            && cue.translatedText != null) {
+          if (text.length() > 0) text.append('\n');
+          if (vm.project().demo) text.append("【模拟】");
+          text.append(cue.translatedText);
+        }
+        break;
+      }
+      if (captionMode == CaptionMode.OFF) break;
+      if (captionMode == CaptionMode.ORIGINAL || captionMode == CaptionMode.BILINGUAL) {
+        if (text.length() > 0) text.append('\n');
+        text.append(cue.sourceText);
+      }
+      if ((captionMode == CaptionMode.TRANSLATION || captionMode == CaptionMode.BILINGUAL)
+          && cue.translatedText != null) {
+        if (text.length() > 0) text.append('\n');
+        text.append(vm.project().demo ? "【模拟】" : "").append(cue.translatedText);
+      }
     }
     if (adapter != null && adapter.active != active) {
       int old = adapter.active;
@@ -443,8 +485,20 @@ public final class VideoFragment extends BaseFragment {
       replayEnd = replayCue.endMs;
     }
     String next = text.toString();
-    if (!caption.getText().toString().equals(next)) caption.setText(next);
-    caption.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+    TextView visibleCaption = vm.fullScreen ? caption : inlineCaption;
+    TextView hiddenCaption = vm.fullScreen ? inlineCaption : caption;
+    hiddenCaption.setVisibility(View.GONE);
+    if (!vm.fullScreen && !next.isEmpty()) {
+      FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) inlineCaption.getLayoutParams();
+      int margin = Math.round((playerView.isControllerFullyVisible() ? 68 : 6)
+          * getResources().getDisplayMetrics().density);
+      if (params.bottomMargin != margin) {
+        params.bottomMargin = margin;
+        inlineCaption.setLayoutParams(params);
+      }
+    }
+    if (!visibleCaption.getText().toString().equals(next)) visibleCaption.setText(next);
+    visibleCaption.setVisibility(next.isEmpty() ? View.GONE : View.VISIBLE);
   }
 
   @Override
@@ -524,7 +578,6 @@ public final class VideoFragment extends BaseFragment {
     state.putBoolean("exportOriginal", exportOriginal);
     state.putInt("importDirection", importDirection);
     state.putBoolean("exportImported", exportImported);
-    state.putBoolean("hideTranslation", hideTranslation);
     state.putBoolean("loopSentence", loopSentence);
     state.putBoolean("drawerVisible", drawerVisible);
     state.putBoolean("drawerStyle", drawerStyle);
@@ -554,6 +607,8 @@ public final class VideoFragment extends BaseFragment {
       stageParent.addView(stage, stageIndex, stageParams);
     }
     vm.fullScreen = enabled;
+    stage.findViewById(R.id.video_player_subtitles).setVisibility(enabled ? View.VISIBLE : View.GONE);
+    tickCaptions();
     stage.findViewById(R.id.video_fullscreen_top).setVisibility(enabled ? View.VISIBLE : View.GONE);
     applyCaptionStyle();
     if (reopen && enabled) showSubtitleDrawer(true);
@@ -592,6 +647,7 @@ public final class VideoFragment extends BaseFragment {
     stage = null;
     stageParent = null;
     caption = null;
+    inlineCaption = null;
     playerView = null;
     drawerList = null;
     drawerAdapter = null;
@@ -647,7 +703,7 @@ public final class VideoFragment extends BaseFragment {
               ? ""
               : (vm.project().demo ? "【模拟译文】" : "") + cue.translatedText);
       holder.translation.setVisibility(
-          hideTranslation || cue.translatedText == null ? View.GONE : View.VISIBLE);
+          cue.translatedText == null ? View.GONE : View.VISIBLE);
       holder.itemView.setSelected(position == active);
       holder.playing.setVisibility(position == active ? View.VISIBLE : View.GONE);
       holder.itemView.setOnClickListener(
@@ -665,7 +721,11 @@ public final class VideoFragment extends BaseFragment {
           });
       holder.itemView.setOnLongClickListener(
           v -> {
-            edit(cue);
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setItems(new String[]{"收藏此句", "编辑字幕"}, (dialog, which) -> {
+                  if (which == 0) saveCue(cue);
+                  else edit(cue);
+                }).show();
             return true;
           });
     }
@@ -674,5 +734,44 @@ public final class VideoFragment extends BaseFragment {
     public int getItemCount() {
       return items.size();
     }
+  }
+
+  private void saveCue(SubtitleSegment cue) {
+    android.content.Context app = requireContext().getApplicationContext();
+    com.example.bilingualreader.ui.reader.ReaderLocalStore local =
+        new com.example.bilingualreader.ui.reader.ReaderLocalStore(app);
+    com.example.bilingualreader.ui.profile.AccountClient account =
+        new com.example.bilingualreader.ui.profile.AccountClient(app);
+    Bundle source = new Bundle();
+    source.putString("videoUri", vm.project().videoUri);
+    source.putString("title", vm.project().videoName);
+    source.putLong("startMs", cue.startMs);
+    source.putString("example", cue.sourceText);
+    source.putString("meaning", cue.translatedText == null ? null
+        : (vm.project().demo ? "【模拟译文】" : "") + cue.translatedText);
+    String text = cue.sourceText;
+    if (!account.signedIn()) {
+      local.saveExpression(text);
+      local.saveExpressionSource("", text, source);
+      notice("已收藏在本机");
+      return;
+    }
+    String username = account.username();
+    new Thread(() -> {
+      String message;
+      try {
+        new com.example.bilingualreader.ui.profile.CloudExpressionClient(app).save(text);
+        local.saveExpressionSource(username, text, source);
+        message = "已收藏";
+      } catch (Exception error) {
+        local.saveExpression(text);
+        local.saveExpressionSource("", text, source);
+        message = "云端保存失败，已暂存本机";
+      }
+      String result = message;
+      new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+        if (getView() != null) notice(result);
+      });
+    }, "save-video-expression").start();
   }
 }
