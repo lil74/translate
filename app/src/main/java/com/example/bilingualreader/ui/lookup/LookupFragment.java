@@ -17,15 +17,21 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.os.Handler;
 import android.os.Looper;
 import java.util.concurrent.Future;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.List;
 
 public final class LookupFragment extends BaseFragment {
-  private static final String[] SOURCE_LANGUAGES = {"自动识别", "中文", "英文", "日文", "韩文"};
-  private static final String[] FOREIGN_TARGETS = {"英文", "日文", "韩文"};
+  private static final ExecutorService MORPHOLOGY = Executors.newSingleThreadExecutor();
   private LookupViewModel vm;
   private EditText input;
   private final Handler suggestionsHandler=new Handler(Looper.getMainLooper());
   private Future<?> suggestionsTask;
   private long suggestionsGeneration;
+  private String analyzedText;
+  private int analyzedDirection;
+  private String analyzedLanguage;
+  private List<EastAsianLookup.Candidate> analyzedCandidates;
 
   public LookupFragment() {
     super(R.layout.fragment_lookup);
@@ -118,70 +124,43 @@ public final class LookupFragment extends BaseFragment {
           view.findViewById(R.id.lookup_submit).setEnabled(!loading);
         });
     suggest();
+    if (vm.input.equals(analyzedText) && vm.direction == analyzedDirection && analyzedCandidates != null)
+      showMorphology(view, analyzedText, analyzedLanguage, analyzedCandidates);
   }
 
   private void bindLanguageButtons(View view) {
-    TextView source = view.findViewById(R.id.lookup_source_language);
-    TextView target = view.findViewById(R.id.lookup_target_language);
-    updateLanguageButtons(source, target);
-    source.setOnClickListener(v -> new MaterialAlertDialogBuilder(requireContext())
-        .setTitle("原文语言")
-        .setSingleChoiceItems(SOURCE_LANGUAGES, sourceIndex(), (dialog, position) -> {
-          int[] directions = {LookupQuery.AUTO, LookupQuery.ZH_TO_EN, LookupQuery.EN_TO_ZH,
-              LookupQuery.JA_TO_ZH, LookupQuery.KO_TO_ZH};
-          if (position != sourceIndex()) changeDirection(directions[position], source, target);
-          dialog.dismiss();
-        }).show());
-    target.setOnClickListener(v -> {
-      boolean chineseSource = sourceIndex() == 1;
+    TextView button = view.findViewById(R.id.lookup_language);
+    String[] labels = {"自动", "英文", "日文", "韩文"};
+    String[] shortLabels = {"自", "英", "日", "韩"};
+    int[] modes = {LookupQuery.AUTO, LookupQuery.EN_TO_ZH, LookupQuery.JA_TO_ZH, LookupQuery.KO_TO_ZH};
+    int selected = 0;
+    for (int i = 0; i < modes.length; i++) if (modes[i] == vm.direction) selected = i;
+    button.setText(shortLabels[selected]);
+    button.setContentDescription("查询语言，" + labels[selected]);
+    button.setOnClickListener(v -> {
+      int checked = 0;
+      for (int i = 0; i < modes.length; i++) if (modes[i] == vm.direction) checked = i;
       new MaterialAlertDialogBuilder(requireContext())
-          .setTitle("译文语言")
-          .setSingleChoiceItems(chineseSource ? FOREIGN_TARGETS : new String[]{"中文"},
-              chineseSource ? vm.direction - LookupQuery.ZH_TO_EN : 0,
-              (dialog, position) -> {
-                if (chineseSource) changeDirection(LookupQuery.ZH_TO_EN + position, source, target);
-                dialog.dismiss();
-              }).show();
+          .setTitle("查询语言")
+          .setSingleChoiceItems(labels, checked, (dialog, position) -> {
+            if (vm.direction != modes[position]) {
+              vm.direction = modes[position];
+              vm.invalidate();
+              input.setError(null);
+              button.setText(shortLabels[position]);
+              button.setContentDescription("查询语言，" + labels[position]);
+              suggest();
+            }
+            dialog.dismiss();
+          }).show();
     });
   }
-
-  private int sourceIndex() {
-    switch (vm.direction) {
-      case LookupQuery.ZH_TO_EN:
-      case LookupQuery.ZH_TO_JA:
-      case LookupQuery.ZH_TO_KO: return 1;
-      case LookupQuery.EN_TO_ZH: return 2;
-      case LookupQuery.JA_TO_ZH: return 3;
-      case LookupQuery.KO_TO_ZH: return 4;
-      default: return 0;
-    }
-  }
-
-  private void changeDirection(int direction, TextView source, TextView target) {
-    if (vm.direction == direction) return;
-    vm.direction = direction;
-    vm.invalidate();
-    input.setError(null);
-    updateLanguageButtons(source, target);
-    suggest();
-  }
-
-  private void updateLanguageButtons(TextView source, TextView target) {
-    int index = sourceIndex();
-    String from = SOURCE_LANGUAGES[index];
-    String to = index == 1 ? FOREIGN_TARGETS[vm.direction - LookupQuery.ZH_TO_EN] : "中文";
-    source.setText((index == 0 ? "自动" : from.substring(0, 1)) + " ▾");
-    target.setText(to.substring(0, 1) + " ▾");
-    source.setContentDescription("原文语言，" + from);
-    target.setContentDescription("译文语言，" + to);
-  }
-
   private void dismissConfirmation() {
     // Queries start directly when explicitly submitted; no second confirmation dialog.
   }
 
   private boolean dictionaryInput(){
-    return (vm.direction == 0 || vm.direction == 1)
+    return (vm.direction == LookupQuery.AUTO || vm.direction == LookupQuery.EN_TO_ZH || vm.direction == LookupQuery.JA_TO_ZH || vm.direction == LookupQuery.KO_TO_ZH)
         && vm.input.trim().matches("[A-Za-z]+(?:[ '-][A-Za-z]*)*") && vm.input.trim().length()<=100;
   }
 
@@ -223,18 +202,19 @@ public final class LookupFragment extends BaseFragment {
   private void submit() {
     input.setError(null);
     try {
-      if (vm.direction == LookupQuery.AUTO && "zh-CN".equals(LookupQuery.source(vm.input, LookupQuery.AUTO))) {
-        input.setError("识别到中文，请选择「中文」和要翻译成的语言");
-        return;
-      }
-      LookupViewModel.Snapshot snapshot = vm.prepare();
+      int direction = LookupQuery.searchDirection(vm.input, vm.direction);
+      LookupViewModel.Snapshot snapshot = vm.prepare(direction);
       if(snapshot.request.getPurpose()==com.example.bilingualreader.contract.translation.TranslationBatchRequest.Purpose.DICTIONARY) {
         hideKeyboard();host().openWord(vm.input.trim());return;
       }
-      if (snapshot.request.getSourceLanguage().matches("ja|ko")
-          || snapshot.request.getTargetLanguage().matches("ja|ko")) {
+      String sourceLanguage = snapshot.request.getSourceLanguage();
+      if (sourceLanguage.matches("ja|ko")) {
+        analyzeLookup(snapshot, sourceLanguage);
+        return;
+      }
+      if (snapshot.request.getTargetLanguage().matches("ja|ko")) {
         hideKeyboard();
-        host().openLookupDetail(vm.input, vm.direction);
+        host().openLookupDetail(vm.input, direction);
         return;
       }
       if (!snapshot.binding.demo) {
@@ -246,6 +226,64 @@ public final class LookupFragment extends BaseFragment {
       start(snapshot);
     } catch (AppException e) {
       input.setError(e.getUserMessage());
+    }
+  }
+
+  private void analyzeLookup(LookupViewModel.Snapshot snapshot, String language) {
+    View view = requireView();
+    String query = vm.input;
+    int direction = vm.direction;
+    hideKeyboard();
+    if (suggestionsTask != null) suggestionsTask.cancel(true);
+    long generation = ++suggestionsGeneration;
+    TextView status = view.findViewById(R.id.lookup_suggestion_status);
+    status.setText("正在分析词形…");
+    status.setVisibility(View.VISIBLE);
+    suggestionsTask = MORPHOLOGY.submit(() -> {
+      List<EastAsianLookup.Candidate> candidates;
+      try {
+        candidates = EastAsianLookup.analyze(query.trim(), language);
+      } catch (RuntimeException | LinkageError unavailable) {
+        android.util.Log.w("Lookup", "Morphology unavailable", unavailable);
+        candidates = java.util.Collections.emptyList();
+      }
+      List<EastAsianLookup.Candidate> result = candidates;
+      suggestionsHandler.post(() -> {
+        if (getView() != view || generation != suggestionsGeneration) return;
+        analyzedText = query;
+        analyzedDirection = direction;
+        analyzedLanguage = language;
+        analyzedCandidates = result;
+        showMorphology(view, query, language, result);
+        start(snapshot);
+      });
+    });
+  }
+
+  private void showMorphology(View view, String query, String language,
+      List<EastAsianLookup.Candidate> candidates) {
+    LinearLayout list = view.findViewById(R.id.lookup_suggestions);
+    TextView status = view.findViewById(R.id.lookup_suggestion_status);
+    View output = view.findViewById(R.id.lookup_output_panel);
+    LinearLayout parent = (LinearLayout) list.getParent();
+    boolean wordsFirst = EastAsianLookup.preferCandidates(query.trim(), candidates);
+    parent.removeView(status);
+    parent.removeView(list);
+    int index = wordsFirst ? parent.indexOfChild(view.findViewById(R.id.lookup_loading))
+        : parent.indexOfChild(output) + 1;
+    parent.addView(status, index);
+    parent.addView(list, index + 1);
+    list.removeAllViews();
+    status.setText("词条候选");
+    status.setVisibility(candidates.isEmpty() ? View.GONE : View.VISIBLE);
+    int direction = "ja".equals(language) ? LookupQuery.JA_TO_ZH : LookupQuery.KO_TO_ZH;
+    for (EastAsianLookup.Candidate candidate : candidates) {
+      TextView row = new TextView(requireContext(), null, 0, R.style.HomeRow);
+      row.setText(candidate.headword + (candidate.headword.equals(candidate.surface)
+          ? "" : "   ·   原文 " + candidate.surface) + "   ›");
+      row.setFocusable(true);
+      row.setOnClickListener(v -> host().openLookupDetail(candidate.headword, direction));
+      list.addView(row);
     }
   }
 

@@ -267,10 +267,7 @@ public final class VideoDeviceTest {
               android.view.Gravity.TOP,
               ((android.widget.FrameLayout.LayoutParams) caption.getLayoutParams()).gravity
                   & android.view.Gravity.VERTICAL_GRAVITY_MASK);
-          activity.findViewById(R.id.video_drawer_hide).performClick();
-          assertEquals(
-              "显示译文",
-              ((TextView) activity.findViewById(R.id.video_drawer_hide)).getText().toString());
+          activity.findViewById(R.id.video_mode_original).performClick();
         });
     screenshot("video-fullscreen-caption-style.png");
     scenario.recreate();

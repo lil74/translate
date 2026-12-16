@@ -78,6 +78,87 @@ public final class LookupDeviceTest {
       } catch (Exception error) { throw new AssertionError(error); }
     });
   }
+  @Test public void japaneseAndKoreanCandidatesOpenAndSentenceTranslationComesFirst() throws Exception {
+    main(() -> graph.setSelectionTranslation(LookupDeviceTest::success, true));
+    verifyEastAsianSearch(false);
+  }
+
+  @Test public void eastAsianSearchWithConfiguredOnlineService() throws Exception {
+    assertFalse("手机当前配置的是模拟翻译服务", original.demo);
+    verifyEastAsianSearch(true);
+  }
+
+  private void verifyEastAsianSearch(boolean online) throws Exception {
+    scenario = ActivityScenario.launch(MainActivity.class);
+    scenario.onActivity(activity -> {
+      activity.openLookup();
+      activity.getSupportFragmentManager().executePendingTransactions();
+    });
+    String[][] examples = {{"食べました", "食べる"}, {"먹었어요", "먹다"},
+        {"서울에서", "서울"}, {"コーヒー", "コーヒー"}, {"東京で寿司を食べました。", "食べる"}};
+    for (int i = 0; i < examples.length; i++) {
+      String[] example = examples[i];
+      boolean sentence = i == examples.length - 1;
+      int direction = i == 3 ? LookupQuery.JA_TO_ZH : LookupQuery.AUTO;
+      scenario.onActivity(activity -> {
+        LookupFragment page = (LookupFragment) activity.getSupportFragmentManager()
+            .findFragmentById(R.id.fragment_container);
+        new ViewModelProvider(page, new ViewModelFactory(graph)).get(LookupViewModel.class).direction = direction;
+        ((EditText) activity.findViewById(R.id.lookup_input)).setText(example[0]);
+        assertTrue(activity.findViewById(R.id.lookup_submit).performClick());
+      });
+      await(() -> {
+        AtomicBoolean ready = new AtomicBoolean();
+        scenario.onActivity(activity -> {
+          LinearLayout list = activity.findViewById(R.id.lookup_suggestions);
+          ready.set(list.getChildCount() > 0 && activity.findViewById(R.id.lookup_output_panel)
+              .getVisibility() == android.view.View.VISIBLE);
+        });
+        return ready.get();
+      });
+      scenario.onActivity(activity -> {
+        LinearLayout list = activity.findViewById(R.id.lookup_suggestions);
+        LinearLayout parent = (LinearLayout) list.getParent();
+        int output = parent.indexOfChild(activity.findViewById(R.id.lookup_output_panel));
+        assertEquals(sentence, output < parent.indexOfChild(list));
+        if (online) {
+          String result = ((TextView) activity.findViewById(R.id.lookup_result)).getText().toString();
+          assertEquals(result, android.view.View.GONE, activity.findViewById(R.id.lookup_retry).getVisibility());
+          if (sentence) reportOnlineResult(example[0], result);
+        }
+        TextView row = null;
+        for (int j = 0; j < list.getChildCount(); j++) {
+          TextView candidate = (TextView) list.getChildAt(j);
+          if (candidate.getText().toString().startsWith(example[1] + " ")) row = candidate;
+        }
+        assertNotNull(example[1], row);
+        assertTrue(row.performClick());
+        activity.getSupportFragmentManager().executePendingTransactions();
+        assertEquals(example[1], ((TextView) activity.findViewById(R.id.word_title)).getText().toString());
+      });
+      if (online) {
+        await(() -> {
+          AtomicBoolean ready = new AtomicBoolean();
+          scenario.onActivity(activity -> ready.set(activity.findViewById(R.id.word_loading)
+              .getVisibility() == android.view.View.GONE));
+          return ready.get();
+        });
+        scenario.onActivity(activity -> {
+          String meaning = ((TextView) activity.findViewById(R.id.word_meaning)).getText().toString();
+          assertFalse(meaning.isEmpty());
+          assertEquals(meaning, android.view.View.GONE, activity.findViewById(R.id.word_retry).getVisibility());
+          reportOnlineResult(example[1], meaning);
+        });
+      }
+      scenario.onActivity(activity -> activity.getSupportFragmentManager().popBackStackImmediate());
+    }
+  }
+
+  private static void reportOnlineResult(String input, String translation) {
+    android.os.Bundle report = new android.os.Bundle();
+    report.putString("stream", "\n查词验收「" + input + "」" + translation + "\n");
+    InstrumentationRegistry.getInstrumentation().sendStatus(2, report);
+  }
   @Test public void dictionarySectionsRemainSelectableAndShowActualResultKind()throws Exception {
     main(()->graph.setSelectionTranslation(request->{
       assertEquals(TranslationBatchRequest.Purpose.DICTIONARY,request.getPurpose());
@@ -197,7 +278,7 @@ public final class LookupDeviceTest {
       activity.openLookup();
       activity.getSupportFragmentManager().executePendingTransactions();
       LookupFragment page = (LookupFragment) activity.getSupportFragmentManager().findFragmentById(R.id.fragment_container);
-      ((Spinner) page.requireView().findViewById(R.id.lookup_direction)).setSelection(LookupQuery.ZH_TO_EN);
+      new ViewModelProvider(page, new ViewModelFactory(graph)).get(LookupViewModel.class).direction = LookupQuery.ZH_TO_EN;
     });
     InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     AtomicReference<LookupViewModel> retained = new AtomicReference<>();

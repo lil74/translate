@@ -15,6 +15,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 
 public class LookupQueryTest {
+  @Test public void singleLanguageButtonResolvesBothDirections() throws Exception {
+    assertEquals(LookupQuery.ZH_TO_EN, LookupQuery.searchDirection("你好", LookupQuery.AUTO));
+    assertEquals(LookupQuery.ZH_TO_EN, LookupQuery.searchDirection("你好", LookupQuery.EN_TO_ZH));
+    assertEquals(LookupQuery.ZH_TO_JA, LookupQuery.searchDirection("你好", LookupQuery.JA_TO_ZH));
+    assertEquals(LookupQuery.ZH_TO_KO, LookupQuery.searchDirection("你好", LookupQuery.KO_TO_ZH));
+    assertEquals(LookupQuery.EN_TO_ZH, LookupQuery.searchDirection("spring", LookupQuery.EN_TO_ZH));
+    assertEquals(LookupQuery.JA_TO_ZH, LookupQuery.searchDirection("食べました", LookupQuery.AUTO));
+    assertEquals(LookupQuery.KO_TO_ZH, LookupQuery.searchDirection("먹었어요", LookupQuery.AUTO));
+  }
   @Test public void onlySingleEnglishWordsUseDictionaryPurpose()throws Exception {
     for(String text:new String[]{"bank"," beautiful ","well-known","don't"})
       assertEquals(TranslationBatchRequest.Purpose.DICTIONARY,LookupQuery.request(text,0).getPurpose());

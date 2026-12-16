@@ -44,7 +44,11 @@ public final class LookupViewModel extends ViewModel {
   }
 
   public Snapshot prepare() throws AppException {
-    return new Snapshot(LookupQuery.request(input, direction), graph.selectionBinding(),
+    return prepare(direction);
+  }
+
+  public Snapshot prepare(int requestDirection) throws AppException {
+    return new Snapshot(LookupQuery.request(input, requestDirection), graph.selectionBinding(),
         graph.translationConfig == null ? "当前配置的在线翻译服务" : graph.translationConfig.endpoint(), generation);
   }
 

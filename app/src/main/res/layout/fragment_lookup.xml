@@ -6,12 +6,7 @@
    <ImageButton android:id="@+id/lookup_submit" android:layout_width="48dp" android:layout_height="match_parent" android:padding="8dp" android:src="@drawable/ic_lookup_search" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="搜索"/>
   </LinearLayout>
   <TextView android:id="@+id/lookup_exit" android:layout_width="48dp" android:layout_height="48dp" android:gravity="center" android:text="取消" android:textSize="16sp" android:textColor="?attr/paletteInk" android:background="?attr/selectableItemBackgroundBorderless" android:clickable="true" android:focusable="true"/>
-  <TextView android:id="@+id/lookup_source_language" android:layout_width="48dp" android:layout_height="48dp"
-      android:gravity="center" android:clickable="true" android:focusable="true"
-      android:background="?attr/selectableItemBackgroundBorderless" android:textColor="?attr/palettePrimary" android:textSize="14sp"/>
-  <TextView android:layout_width="16dp" android:layout_height="wrap_content" android:gravity="center"
-      android:text="→" android:textColor="?attr/paletteMuted" android:importantForAccessibility="no"/>
-  <TextView android:id="@+id/lookup_target_language" android:layout_width="48dp" android:layout_height="48dp"
+  <TextView android:id="@+id/lookup_language" android:layout_width="48dp" android:layout_height="48dp"
       android:gravity="center" android:clickable="true" android:focusable="true"
       android:background="?attr/selectableItemBackgroundBorderless" android:textColor="?attr/palettePrimary" android:textSize="14sp"/>
   </LinearLayout>

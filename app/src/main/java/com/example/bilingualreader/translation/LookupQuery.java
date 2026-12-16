@@ -44,6 +44,18 @@ public final class LookupQuery {
         isDictionaryWord(text, source) ? TranslationBatchRequest.Purpose.DICTIONARY : TranslationBatchRequest.Purpose.GENERAL);
   }
 
+  public static int searchDirection(String text, int selectedLanguage) throws AppException {
+    switch (source(text, AUTO)) {
+      case "zh-CN":
+        if (selectedLanguage == JA_TO_ZH) return ZH_TO_JA;
+        if (selectedLanguage == KO_TO_ZH) return ZH_TO_KO;
+        return ZH_TO_EN;
+      case "ja": return JA_TO_ZH;
+      case "ko": return KO_TO_ZH;
+      default: return EN_TO_ZH;
+    }
+  }
+
   public static boolean isDictionaryWord(String text,String source) {
     return "en".equals(source) && text.trim().length()<=64
         && text.trim().matches("[A-Za-z]+(?:[-'][A-Za-z]+)*");
